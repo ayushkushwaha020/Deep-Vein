@@ -29,6 +29,7 @@ import {
 } from '../types/game';
 import { AdaptiveDirector, LearnedTelemetry } from './AdaptiveDirector';
 import { CavernHazardManager } from './CavernHazard';
+import { getDifficultyProfile } from './difficultyCurve';
 import { MineField, OreBlockNode } from './mineField';
 import { createMineTexturePack, MineTexturePack } from './proceduralTextures';
 import { buildCavernEnvironment, CavernEnvProps, MinerRig } from './voxelMineProps';
@@ -164,8 +165,7 @@ export class DeepVeinScene {
   private feverMult = 1;
   private feverProgress = 0;
   private feverTimer = 0;
-  private shakeTimer = 0;
-  private shakeIntensity = 0;
+  private sessionPlaySeconds = 0;
 
   private contract: SmelterContractSnapshot | null = null;
   private contractDelay = 6;
@@ -662,8 +662,6 @@ export class DeepVeinScene {
     this.surgeCooldown = 22.0;
     soundEngine.playSurge();
     this.spawnParticles(this.playerPos.x, this.playerPos.z, 26, 0xa855f7);
-    this.shakeTimer = 0.25;
-    this.shakeIntensity = 0.3;
     this.onToast({ title: 'Seismic Surge Active!', subtitle: '+120% Mining speed for 8s', tone: 'sky' });
     this.emitStats();
   }
@@ -925,8 +923,6 @@ export class DeepVeinScene {
       }
 
       soundEngine.playOreCrack(rareHit);
-      this.shakeTimer = Math.max(this.shakeTimer, 0.14);
-      this.shakeIntensity = Math.max(this.shakeIntensity, cracked.length > 1 ? 0.22 : 0.1);
 
       this.feverTimer = 4.6;
       this.feverProgress = Math.min(100, this.feverProgress + cracked.length * 16);
@@ -1053,6 +1049,10 @@ export class DeepVeinScene {
           rewardXp: 35 + this.unlockedZone * 18,
         };
       }
+    }
+
+    if (this.hasInteracted || this.touchPlayActive) {
+      this.sessionPlaySeconds += dt;
     }
 
     this.updateMovementAndActions(dt);
@@ -1211,20 +1211,19 @@ export class DeepVeinScene {
   }
 
   private updateHazards(dt: number) {
+    const diff = getDifficultyProfile(this.sessionPlaySeconds);
     const res = this.hazards.step(
       dt,
       this.playerPos,
       this.unlockedZone,
       this.skills.has('hard_helm') ? 1 : 0,
-      false,
+      !diff.hazardsEnabled,
     );
     if (res.hitStunSec > 0) {
       this.stunnedTimer = res.hitStunSec;
       this.director.recordHazardOutcome(false);
       if (this.bag.length > 0) this.bag.pop();
       this.playerRig.updateCarryVisual(this.bag.length, this.getBagCapacity());
-      this.shakeTimer = 0.28;
-      this.shakeIntensity = 0.35;
       soundEngine.playCaveInHit();
       this.onToast({ title: 'Cave-In Impact!', subtitle: `Stunned for ${res.hitStunSec}s`, tone: 'rose' });
       this.emitStats();
@@ -1392,16 +1391,8 @@ export class DeepVeinScene {
   }
 
   private updateCamera(dt: number) {
-    let sx = 0;
-    let sy = 0;
-    if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
-      sx = (Math.random() - 0.5) * this.shakeIntensity;
-      sy = (Math.random() - 0.5) * this.shakeIntensity;
-    }
-
     if (this.povMode === 'first') {
-      this.camera.position.set(this.playerPos.x + sx, 1.7 + sy, this.playerPos.z);
+      this.camera.position.set(this.playerPos.x, 1.7, this.playerPos.z);
       this.camera.lookAt(
         this.playerPos.x - Math.sin(this.camYaw) * 10,
         1.7 - Math.sin(this.camPitch) * 6,
@@ -1413,8 +1404,8 @@ export class DeepVeinScene {
     const dist = this.povMode === 'second' ? 4.2 : 9.2;
     const sign = this.povMode === 'second' ? -1 : 1;
     const targetCam = new THREE.Vector3(
-      this.playerPos.x + sign * Math.sin(this.camYaw) * dist + sx,
-      2.6 + Math.sin(this.camPitch) * 4.5 + sy,
+      this.playerPos.x + sign * Math.sin(this.camYaw) * dist,
+      2.6 + Math.sin(this.camPitch) * 4.5,
       this.playerPos.z + sign * Math.cos(this.camYaw) * dist,
     );
     this.camera.position.lerp(targetCam, Math.min(1, dt * 10));
