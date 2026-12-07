@@ -46,18 +46,19 @@ export class MineField {
 
     let nextId = 0;
     // 6 concentric subterranean mining rings radiating around central Smelter Hub (radius 0..10 safe hub)
-    const ringRadii: [number, number, OreKind[], number][] = [
-      [11, 20, ['coal', 'coal', 'copper'], 56],
-      [21, 30, ['copper', 'copper', 'gold_ore'], 64],
-      [31, 41, ['gold_ore', 'gold_ore', 'crystal'], 72],
-      [42, 53, ['crystal', 'crystal', 'mythril'], 76],
-      [54, 66, ['crystal', 'mythril', 'mythril'], 80],
-      [67, 80, ['mythril', 'mythril', 'star_geode'], 84],
+    // Uniform 1 ore type per depth zone: Depths 1-2 Coal, Depths 3-4 Copper, Depth 5 Crystal, Depth 6 Mythril
+    const ringRadii: [number, number, OreKind, number][] = [
+      [11, 20, 'coal', 56],
+      [21, 30, 'coal', 64],
+      [31, 41, 'copper', 72],
+      [42, 53, 'copper', 76],
+      [54, 66, 'crystal', 80],
+      [67, 80, 'mythril', 84],
     ];
 
     for (let zIdx = 0; zIdx < ringRadii.length; zIdx++) {
       const zone = zIdx + 1;
-      const [rMin, rMax, pool, count] = ringRadii[zIdx];
+      const [rMin, rMax, uniformKind, count] = ringRadii[zIdx];
       const zoneSaved = savedHp?.[zone];
 
       for (let i = 0; i < count; i++) {
@@ -70,11 +71,9 @@ export class MineField {
         // Leave central mine-cart rail corridor clear around z = 0 on left side
         if (Math.abs(z) < 3.6 && x < 0 && x > -22) continue;
 
-        let kind = pool[i % pool.length];
-        if (i % 19 === 7 && zone >= 2) kind = 'star_geode';
-
+        const kind: OreKind = uniformKind;
         const meta = ORE_META[kind];
-        const maxHp = Math.round(meta.hpBase * (1 + zIdx * 0.35));
+        const maxHp = Math.round(meta.hpBase * (1 + zIdx * 0.25));
         const restoredHp = zoneSaved?.[i];
         const alive = restoredHp === undefined ? true : restoredHp > 0;
         const hp = restoredHp === undefined ? maxHp : Math.max(0, Math.min(maxHp, restoredHp));
@@ -89,7 +88,7 @@ export class MineField {
           maxHp,
           value: meta.valueBase,
           xp: meta.xpBase,
-          scale: kind === 'star_geode' ? 1.18 : 0.92 + (i % 3) * 0.14,
+          scale: 1.0,
           alive,
           hitFlash: 0,
         };

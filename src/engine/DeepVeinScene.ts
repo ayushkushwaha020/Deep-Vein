@@ -29,7 +29,6 @@ import {
 } from '../types/game';
 import { AdaptiveDirector, LearnedTelemetry } from './AdaptiveDirector';
 import { CavernHazardManager } from './CavernHazard';
-import { getDifficultyProfile } from './difficultyCurve';
 import { MineField, OreBlockNode } from './mineField';
 import { createMineTexturePack, MineTexturePack } from './proceduralTextures';
 import { buildCavernEnvironment, CavernEnvProps, MinerRig } from './voxelMineProps';
@@ -165,7 +164,6 @@ export class DeepVeinScene {
   private feverMult = 1;
   private feverProgress = 0;
   private feverTimer = 0;
-  private sessionPlaySeconds = 0;
 
   private contract: SmelterContractSnapshot | null = null;
   private contractDelay = 6;
@@ -244,16 +242,44 @@ export class DeepVeinScene {
       220,
     );
 
-    this.scene.background = new THREE.Color(0x0b0812);
-    this.scene.fog = new THREE.FogExp2(0x110c1b, 0.0115);
+    this.scene.background = new THREE.Color(0x1b233a);
+    this.scene.fog = new THREE.FogExp2(0x1b233a, 0.0042);
 
-    this.scene.add(new THREE.HemisphereLight(0xd8b4fe, 0x1c1917, 1.15));
+    // GLSL Illuminated Subterranean Vault Dome Shader
+    const vaultGeo = new THREE.SphereGeometry(145, 24, 16);
+    const vaultMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          float h = clamp(normalize(vWorldPos).y, -0.2, 1.0);
+          vec3 lavaHorizon = vec3(0.42, 0.22, 0.12);
+          vec3 midVault = vec3(0.14, 0.20, 0.34);
+          vec3 crystalZenith = vec3(0.11, 0.14, 0.28);
+          vec3 col = mix(lavaHorizon, midVault, smoothstep(-0.08, 0.28, h));
+          col = mix(col, crystalZenith, smoothstep(0.28, 0.9, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.scene.add(new THREE.Mesh(vaultGeo, vaultMat));
 
-    const cavernBounce = new THREE.DirectionalLight(0x38bdf8, 0.48);
+    this.scene.add(new THREE.HemisphereLight(0xfef3c7, 0x334155, 1.75));
+
+    const cavernBounce = new THREE.DirectionalLight(0x7dd3fc, 0.95);
     cavernBounce.position.set(-34, 18, -28);
     this.scene.add(cavernBounce);
 
-    const sun = new THREE.DirectionalLight(0xffedd5, 1.95);
+    const sun = new THREE.DirectionalLight(0xfffbeb, 2.35);
     sun.position.set(28, 44, 24);
     sun.castShadow = true;
     const shadowSize = this.isTouchDevice ? 512 : 2048;
@@ -273,11 +299,15 @@ export class DeepVeinScene {
     this.syncFoundryVisuals();
 
     this.playerRig = new MinerRig(this.minerId);
+    const headlampLight = new THREE.PointLight(0xfef08a, 1.85, 28);
+    headlampLight.position.set(0, 2.1, -0.4);
+    this.playerRig.root.add(headlampLight);
     this.playerRig.setTool(this.equippedTool);
     this.playerRig.root.position.copy(this.playerPos);
     this.scene.add(this.playerRig.root);
 
     this.hazards = new CavernHazardManager(this.scene);
+    this.hazards.clearAll();
 
     // Build Instanced Ore Block Meshes
     this.buildOreInstancedMeshes();
@@ -874,19 +904,6 @@ export class DeepVeinScene {
     this.swingCooldown = (tool.isMotorized ? 0.2 : 0.42) / surgeSpeed;
     this.swingAnimTimer = 0.25;
 
-    // Check Magma Geyser seal first
-    if (this.hazards.trySealGeyser(this.playerPos)) {
-      const bonus = this.skills.has('geyser_tamer') ? 45 : 22;
-      this.cash += bonus;
-      this.totalEarned += bonus;
-      this.feverTimer = 5.0;
-      this.spawnParticles(this.playerPos.x, this.playerPos.z, 18, 0x38bdf8);
-      soundEngine.playRelic();
-      this.onToast({ title: 'Magma Geyser Sealed!', subtitle: `+$${bonus}`, tone: 'sky' });
-      this.emitStats();
-      return;
-    }
-
     const reach = tool.swingRadius + this.upgrades.reach * 0.35;
     const power = tool.minePower * (1 + this.upgrades.pick_edge * 0.22);
     const { cracked, hitPrimary } = this.field.mineAt(
@@ -1016,18 +1033,7 @@ export class DeepVeinScene {
       }
     }
 
-    const dirRes = this.director.step(dt);
-    if (dirRes.triggerVeinRush) {
-      const geode = this.field.spawnAdaptiveGeode(this.unlockedZone);
-      if (geode) {
-        this.syncOreTransforms();
-        this.onToast({
-          title: 'Adaptive Vein Rush!',
-          subtitle: 'Rare Starlight Geode crystallized nearby!',
-          tone: 'emerald',
-        });
-      }
-    }
+    this.director.step(dt);
 
     // Contracts timer
     if (this.contract) {
@@ -1051,12 +1057,7 @@ export class DeepVeinScene {
       }
     }
 
-    if (this.hasInteracted || this.touchPlayActive) {
-      this.sessionPlaySeconds += dt;
-    }
-
     this.updateMovementAndActions(dt);
-    this.updateHazards(dt);
     this.updateDropsAndRelics(dt);
     this.updateHelperBot(dt);
     this.updateParticles(dt);
@@ -1208,40 +1209,6 @@ export class DeepVeinScene {
 
     const swingAlpha = this.swingAnimTimer > 0 ? this.swingAnimTimer / 0.25 : 0;
     this.playerRig.updatePose(moveMag * baseSpeed, swingAlpha, this.elapsed, dt);
-  }
-
-  private updateHazards(dt: number) {
-    const diff = getDifficultyProfile(this.sessionPlaySeconds);
-    const res = this.hazards.step(
-      dt,
-      this.playerPos,
-      this.unlockedZone,
-      this.skills.has('hard_helm') ? 1 : 0,
-      !diff.hazardsEnabled,
-    );
-    if (res.hitStunSec > 0) {
-      this.stunnedTimer = res.hitStunSec;
-      this.director.recordHazardOutcome(false);
-      if (this.bag.length > 0) this.bag.pop();
-      this.playerRig.updateCarryVisual(this.bag.length, this.getBagCapacity());
-      soundEngine.playCaveInHit();
-      this.onToast({ title: 'Cave-In Impact!', subtitle: `Stunned for ${res.hitStunSec}s`, tone: 'rose' });
-      this.emitStats();
-    } else if (res.dodgedBonus) {
-      this.director.recordHazardOutcome(true);
-      if (this.skills.has('hard_helm')) {
-        this.cash += 25;
-        this.totalEarned += 25;
-        this.emitStats();
-      }
-    }
-    if (res.geyserSpawned) {
-      this.onToast({
-        title: 'Magma Geyser Erupting!',
-        subtitle: 'Mine the vent directly to seal it for bonus Cash & Fever!',
-        tone: 'amber',
-      });
-    }
   }
 
   private updateDropsAndRelics(dt: number) {
@@ -1448,8 +1415,8 @@ export class DeepVeinScene {
       hasInteracted: this.hasInteracted || this.touchPlayActive,
       isTouchDevice: this.isTouchDevice,
       stunnedTimer: this.stunnedTimer,
-      caveInAlertActive: this.hazards.isPointInDanger(this.playerPos.x, this.playerPos.z),
-      geyserActive: this.hazards.geyserActive,
+      caveInAlertActive: false,
+      geyserActive: false,
       targetOre: this.targetOre ? { ...this.targetOre } : null,
       contract: this.contract ? { ...this.contract } : null,
       adaptive: this.director.getSnapshot(),

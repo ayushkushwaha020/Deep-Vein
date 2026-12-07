@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { getZoneUnlockCost, MINER_MAP, TOTAL_DEPTH_ZONES } from '../data/gameData';
 import { GameStatsSnapshot, PovMode } from '../types/game';
 import {
   BookOpen,
   Bot,
   Flame,
+  HelpCircle,
   Layers,
   Pickaxe,
   Play,
@@ -14,6 +15,7 @@ import {
   User,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 
@@ -51,6 +53,7 @@ export const HUD: React.FC<HUDProps> = ({
   const nextZone = stats.unlockedZone + 1;
   const nextZoneCost = getZoneUnlockCost(nextZone);
   const canUnlockDepth = stats.unlockedZone < TOTAL_DEPTH_ZONES && stats.cash >= nextZoneCost;
+  const [helpOpen, setHelpOpen] = useState(false);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4">
@@ -162,6 +165,16 @@ export const HUD: React.FC<HUDProps> = ({
 
           <button
             type="button"
+            onClick={() => setHelpOpen((v) => !v)}
+            title="Controls & How to Play"
+            className="flex items-center gap-1 rounded-full border border-emerald-500/40 bg-stone-950/80 px-2.5 py-2 text-xs font-bold text-emerald-300 backdrop-blur-md hover:border-emerald-400"
+          >
+            <HelpCircle className="h-4 w-4" />
+            <span className="hidden sm:inline">Controls</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
             className="rounded-full border border-stone-700/70 bg-stone-950/80 p-2 text-stone-300 backdrop-blur-md hover:text-white"
@@ -214,9 +227,23 @@ export const HUD: React.FC<HUDProps> = ({
           <h1 className="mt-3 text-3xl font-black tracking-tight text-white">DEEP VEIN</h1>
           <p className="mt-2 text-xs leading-relaxed text-stone-300">
             Minecraft-style 3D cavern mining! Trigger <strong>Chain-Blast (1/2/3)</strong> combos,
-            toss ore onto looping Mine-Cart rails <strong>[G]</strong>, dodge stalactite
-            cave-ins, or engage <strong>Adaptive AI Pilot [R]</strong>.
+            toss ore onto looping Mine-Cart rails <strong>[G]</strong>, or engage{' '}
+            <strong>Adaptive AI Pilot [R]</strong>.
           </p>
+          <div className="mt-3 grid grid-cols-2 gap-2 text-left text-[11px] text-stone-300">
+            <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+              <span className="font-bold text-amber-300">WASD + Shift</span> — Walk / Sprint
+            </div>
+            <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+              <span className="font-bold text-amber-300">Left Click / E</span> — Mine Ore
+            </div>
+            <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+              <span className="font-bold text-emerald-300">F / G</span> — Smelt / Rail Toss
+            </div>
+            <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+              <span className="font-bold text-cyan-300">R / C / B / J</span> — AI / Hero / Shop / Skills
+            </div>
+          </div>
           <button
             type="button"
             onClick={onEnterPlay}
@@ -225,6 +252,48 @@ export const HUD: React.FC<HUDProps> = ({
             <Play className="h-4 w-4 fill-current" />
             Enter the Cavern
           </button>
+        </div>
+      )}
+
+      {helpOpen && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHelpOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-stone-700 bg-stone-950 p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+              <h3 className="text-sm font-extrabold text-white">Controls — Deep Vein</h3>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                className="rounded-lg bg-stone-800 p-1.5 text-stone-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 text-left text-[11px] text-stone-300">
+              <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-amber-300">WASD + Shift</span> — Walk / Sprint
+              </div>
+              <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-amber-300">Left Click / E</span> — Mine Ore
+              </div>
+              <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-emerald-300">F at Smelter</span> — Deliver &amp; Smelt
+              </div>
+              <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-emerald-300">G Key</span> — Toss Ore to Rail
+              </div>
+              <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-cyan-300">R / Q / C</span> — AI Pilot / Surge / Hero
+              </div>
+              <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-cyan-300">B / J / 1-3</span> — Shop / Skills / POV
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
