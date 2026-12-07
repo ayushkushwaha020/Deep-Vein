@@ -136,6 +136,7 @@ export interface GameStatsSnapshot {
   foundRelics: string[];
   crewActive: boolean;
   crewUpgrades: Record<CrewUpgradeId, number>;
+  cartFleet: Record<CrewUpgradeId, number>[];
   feverMult: number;
   feverProgress: number;
   surgeReady: boolean;

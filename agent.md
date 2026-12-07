@@ -14,10 +14,11 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `2`
+- **Total Commits:** `3`
 - **Recorded History:**
   1. `2026-12-06` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Deep Vein 3D Minecraft-style quarry game with Adaptive AI Miner`
-  2. `HEAD` (`feat: add pixel skin shading, contact AO, vault glow cycle, ambient chimes & RIFT telemetry`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added pixel-shaded Miner skin textures, soft AO contact shadow disc, smooth 5-minute cavern crystal-aurora shader cycle, ore/smelter pickup trails, cavern ambient hum + Fever pentatonic chimes, and cross-game RIFT telemetry (`riftTelemetry.ts`).
+  2. `2619198` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add pixel skin shading, contact AO, vault glow cycle, ambient chimes & RIFT telemetry`
+  3. `HEAD` (`feat: add unlimited sequential Auto Mine-Cart fleet & upgrades`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Exposed `CART_UPGRADES` (`Cart Drive Motors`, `Ore Hopper Capacity`) and unlimited sequential Auto Mine-Cart bot purchasing/upgrading (`cartFleet`, `2x` per-unit upgrade & purchase scaling after maxing the previous bot).
 
 ---
 

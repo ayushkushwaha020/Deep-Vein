@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import {
+  CART_UPGRADES,
   FOUNDRY_UPGRADES,
   getUpgradeCost,
   MINE_CART_CREW_COST,
@@ -8,6 +9,7 @@ import {
   UPGRADES,
 } from '../data/gameData';
 import {
+  CrewUpgradeId,
   FoundryUpgradeId,
   GameStatsSnapshot,
   MinerId,
@@ -24,6 +26,7 @@ interface ShopModalProps {
   onBuyUpgrade: (id: UpgradeId) => void;
   onBuyFoundryUpgrade: (id: FoundryUpgradeId) => void;
   onBuyCrew: () => void;
+  onBuyCartUpgrade: (id: CrewUpgradeId, unitIndex?: number) => void;
 }
 
 export const ShopModal: React.FC<ShopModalProps> = ({
@@ -34,6 +37,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onBuyUpgrade,
   onBuyFoundryUpgrade,
   onBuyCrew,
+  onBuyCartUpgrade,
 }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -244,30 +248,109 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   );
                 })}
 
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-950/25 p-3">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
-                      <Bot className="h-4 w-4 text-sky-400" />
-                      Autonomous Mine-Cart Bot
-                    </div>
-                    <p className="text-[11px] text-stone-400">
-                      Automatically gathers dropped ore chips &amp; delivers to Smelter.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={stats.crewActive || stats.cash < MINE_CART_CREW_COST}
-                    onClick={onBuyCrew}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold ${
-                      stats.crewActive
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : stats.cash >= MINE_CART_CREW_COST
-                          ? 'bg-sky-400 text-stone-950 hover:bg-sky-300'
-                          : 'cursor-not-allowed bg-stone-800 text-stone-500'
-                    }`}
-                  >
-                    {stats.crewActive ? 'Deployed' : `$${MINE_CART_CREW_COST}`}
-                  </button>
+                <div className="space-y-3">
+                  {stats.cartFleet.map((unit, unitIdx) => {
+                    const fleetScale = Math.pow(2, unitIdx);
+                    const allMaxed = CART_UPGRADES.every(
+                      (up) => (unit[up.id] || 0) >= up.maxLevel,
+                    );
+                    return (
+                      <div
+                        key={unitIdx}
+                        className="space-y-2 rounded-xl border border-sky-500/35 bg-sky-950/20 p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-bold text-sky-200">
+                            <Bot className="h-4 w-4 text-sky-400" />
+                            Auto Mine-Cart #{unitIdx + 1}
+                            <span className="rounded bg-sky-500/20 px-2 py-0.5 text-[10px] text-sky-300">
+                              {unitIdx === 0 ? '1x Cost' : `${fleetScale}x Cost`}
+                            </span>
+                          </div>
+                          {allMaxed && (
+                            <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                              MAXED
+                            </span>
+                          )}
+                        </div>
+                        {CART_UPGRADES.map((up) => {
+                          const lvl = unit[up.id] || 0;
+                          const isMax = lvl >= up.maxLevel;
+                          const cost = getUpgradeCost(up.baseCost, up.costScale, lvl, fleetScale);
+                          const canAfford = stats.cash >= cost && !isMax;
+                          return (
+                            <div
+                              key={up.id}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-stone-800 bg-stone-900/75 p-2.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-stone-100">
+                                  {up.name}
+                                  <span className="text-[11px] text-sky-300">
+                                    Lv {lvl}/{up.maxLevel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-sky-300">{up.unitLabel(lvl)}</div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!canAfford}
+                                onClick={() => onBuyCartUpgrade(up.id, unitIdx)}
+                                className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                                  isMax
+                                    ? 'bg-emerald-500/20 text-amber-300'
+                                    : canAfford
+                                      ? 'bg-sky-400 text-stone-950 hover:bg-sky-300'
+                                      : 'cursor-not-allowed bg-stone-800 text-stone-500'
+                                }`}
+                              >
+                                {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+
+                  {(() => {
+                    const nextIdx = stats.cartFleet.length;
+                    const prevUnit = nextIdx > 0 ? stats.cartFleet[nextIdx - 1] : null;
+                    const prevMaxed =
+                      !prevUnit ||
+                      CART_UPGRADES.every((up) => (prevUnit[up.id] || 0) >= up.maxLevel);
+                    const nextCost = Math.round(MINE_CART_CREW_COST * Math.pow(2, nextIdx));
+                    const canBuy = prevMaxed && stats.cash >= nextCost;
+                    return (
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-500/30 bg-sky-950/25 p-3">
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
+                            <Bot className="h-4 w-4 text-sky-400" />
+                            {nextIdx === 0
+                              ? 'Autonomous Mine-Cart Bot #1'
+                              : `Buy Auto Mine-Cart #${nextIdx + 1} (${Math.pow(2, nextIdx)}x Upgrades)`}
+                          </div>
+                          <p className="text-[11px] text-stone-400">
+                            {prevMaxed
+                              ? 'Automatically gathers dropped ore chips & delivers to Smelter.'
+                              : `Max out Auto Mine-Cart #${nextIdx} upgrades first to unlock Cart #${nextIdx + 1}.`}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canBuy}
+                          onClick={onBuyCrew}
+                          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold ${
+                            canBuy
+                              ? 'bg-sky-400 text-stone-950 hover:bg-sky-300'
+                              : 'cursor-not-allowed bg-stone-800 text-stone-500'
+                          }`}
+                        >
+                          {!prevMaxed ? 'Max Prev First' : `$${nextCost.toLocaleString()}`}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

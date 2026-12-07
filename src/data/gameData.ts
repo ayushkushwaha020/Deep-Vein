@@ -1,4 +1,5 @@
 import {
+  CrewUpgradeId,
   FoundryUpgradeDef,
   MinerDef,
   MinerId,
@@ -337,8 +338,48 @@ export const ORE_META: Record<
   star_geode: { name: 'Starlight Geode', hpBase: 95, valueBase: 210, xpBase: 68, colorHex: 0x34d399 },
 };
 
-export function getUpgradeCost(baseCost: number, scale: number, level: number): number {
-  return Math.round(baseCost * Math.pow(scale, level));
+export interface CartUpgradeDef {
+  id: CrewUpgradeId;
+  name: string;
+  tagline: string;
+  baseCost: number;
+  costScale: number;
+  maxLevel: number;
+  unitLabel: (lvl: number) => string;
+}
+
+export const CART_UPGRADES: CartUpgradeDef[] = [
+  {
+    id: 'cart_speed',
+    name: 'Cart Drive Motors',
+    tagline: '+2.0 m/s auto-cart travel speed per level.',
+    baseCost: 85,
+    costScale: 1.72,
+    maxLevel: 6,
+    unitLabel: (lvl) => `${(7.5 + lvl * 2).toFixed(1)} m/s`,
+  },
+  {
+    id: 'cart_cap',
+    name: 'Ore Hopper Capacity',
+    tagline: '+2 ores hauled per smelter trip per level.',
+    baseCost: 110,
+    costScale: 1.82,
+    maxLevel: 6,
+    unitLabel: (lvl) => `${4 + lvl * 2} ores/trip`,
+  },
+];
+
+export const CART_UPGRADE_MAP: Record<CrewUpgradeId, CartUpgradeDef> = Object.fromEntries(
+  CART_UPGRADES.map((u) => [u.id, u]),
+) as Record<CrewUpgradeId, CartUpgradeDef>;
+
+export function getUpgradeCost(
+  baseCost: number,
+  scale: number,
+  level: number,
+  fleetScale = 1,
+): number {
+  return Math.round(baseCost * Math.pow(scale, level) * fleetScale);
 }
 
 export function getZoneUnlockCost(zone: number): number {

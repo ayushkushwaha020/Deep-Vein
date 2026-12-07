@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { soundEngine } from '../audio/soundEngine';
 import { publishRiftTelemetry } from './riftTelemetry';
 import {
+  CART_UPGRADE_MAP,
   getUpgradeCost,
   getZoneUnlockCost,
   MINE_CART_CREW_COST,
@@ -82,6 +83,7 @@ interface DeepVeinSave {
   foundRelics: string[];
   crewActive: boolean;
   crewUpgrades: Record<CrewUpgradeId, number>;
+  cartFleet?: Record<CrewUpgradeId, number>[];
   adaptive?: LearnedTelemetry;
 }
 
@@ -114,10 +116,16 @@ export class DeepVeinScene {
   private particles: ParticleState[] = [];
   private particleMesh: THREE.InstancedMesh;
 
-  // Autonomous Mine-Cart Helper Bot
+  // Autonomous Mine-Cart Helper Bot Fleet
   private helperCartMesh: THREE.Group;
   private helperPos = new THREE.Vector3(-4, 0, -6);
   private helperCarry = 0;
+  private cartFleet: Record<CrewUpgradeId, number>[] = [];
+  private extraHelperCarts: {
+    mesh: THREE.Group;
+    pos: THREE.Vector3;
+    carry: number;
+  }[] = [];
 
   // State
   private cash = 0;
@@ -218,6 +226,16 @@ export class DeepVeinScene {
       this.foundRelics = new Set(saved.foundRelics);
       this.crewActive = saved.crewActive;
       this.crewUpgrades = saved.crewUpgrades;
+      this.cartFleet =
+        saved.cartFleet && saved.cartFleet.length > 0
+          ? saved.cartFleet
+          : saved.crewActive
+            ? [{ ...saved.crewUpgrades }]
+            : [];
+      if (this.cartFleet.length > 0) {
+        this.crewActive = true;
+        this.crewUpgrades = { ...this.cartFleet[0] };
+      }
     }
 
     this.director = new AdaptiveDirector(saved?.adaptive);
@@ -392,6 +410,7 @@ export class DeepVeinScene {
     this.helperCartMesh.add(botBody, botLight);
     this.helperCartMesh.visible = this.crewActive;
     this.scene.add(this.helperCartMesh);
+    this.syncExtraCarts();
 
     // Particles
     for (let i = 0; i < this.MAX_PARTICLES; i++) {
@@ -499,8 +518,16 @@ export class DeepVeinScene {
         bestChainBlast: Math.max(0, Number(p.bestChainBlast) || 0),
         skills: Array.isArray(p.skills) ? p.skills : [],
         foundRelics: Array.isArray(p.foundRelics) ? p.foundRelics : [],
-        crewActive: Boolean(p.crewActive),
+        crewActive: Boolean(p.crewActive) || (Array.isArray(p.cartFleet) && p.cartFleet.length > 0),
         crewUpgrades: p.crewUpgrades ?? { cart_speed: 0, cart_cap: 0 },
+        cartFleet: Array.isArray(p.cartFleet)
+          ? (p.cartFleet as unknown[])
+              .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+              .map((c) => ({
+                cart_speed: Math.max(0, Math.min(CART_UPGRADE_MAP.cart_speed.maxLevel, Math.floor(Number(c.cart_speed) || 0))),
+                cart_cap: Math.max(0, Math.min(CART_UPGRADE_MAP.cart_cap.maxLevel, Math.floor(Number(c.cart_cap) || 0))),
+              }))
+          : undefined,
         adaptive: p.adaptive,
       };
     } catch {
@@ -528,6 +555,7 @@ export class DeepVeinScene {
         foundRelics: Array.from(this.foundRelics),
         crewActive: this.crewActive,
         crewUpgrades: { ...this.crewUpgrades },
+        cartFleet: this.cartFleet.map((u) => ({ ...u })),
         adaptive: this.director.exportTelemetry(),
       };
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -667,17 +695,71 @@ export class DeepVeinScene {
     this.emitStats();
   }
 
+  private isCartUnitMaxed(u: Record<CrewUpgradeId, number>): boolean {
+    return (
+      (u.cart_speed || 0) >= CART_UPGRADE_MAP.cart_speed.maxLevel &&
+      (u.cart_cap || 0) >= CART_UPGRADE_MAP.cart_cap.maxLevel
+    );
+  }
+
+  private syncExtraCarts() {
+    const desiredExtra = Math.min(9, Math.max(0, this.cartFleet.length - 1));
+    while (this.extraHelperCarts.length < desiredExtra) {
+      const idx = this.extraHelperCarts.length + 1;
+      const mesh = this.helperCartMesh.clone();
+      mesh.visible = true;
+      const ang = idx * 1.1;
+      const pos = new THREE.Vector3(Math.cos(ang) * 5, 0, Math.sin(ang) * 5);
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+      this.extraHelperCarts.push({ mesh, pos, carry: 0 });
+    }
+    while (this.extraHelperCarts.length > desiredExtra) {
+      const popped = this.extraHelperCarts.pop();
+      if (popped) this.scene.remove(popped.mesh);
+    }
+  }
+
   public buyMineCartCrew() {
-    if (this.crewActive || this.cash < MINE_CART_CREW_COST) return;
-    this.cash -= MINE_CART_CREW_COST;
+    const count = this.cartFleet.length;
+    if (count > 0 && !this.isCartUnitMaxed(this.cartFleet[count - 1])) return;
+    const cost = Math.round(MINE_CART_CREW_COST * Math.pow(2, count));
+    if (this.cash < cost) return;
+    this.cash -= cost;
+    this.cartFleet.push({ cart_speed: 0, cart_cap: 0 });
     this.crewActive = true;
+    this.crewUpgrades = { ...this.cartFleet[0] };
     this.helperCartMesh.visible = true;
+    this.syncExtraCarts();
     soundEngine.playRelic();
     this.onToast({
-      title: 'Auto Mine-Cart Deployed',
-      subtitle: 'Shuttles nearby ore drops straight into the Blast Smelter!',
+      title: `Auto Mine-Cart #${this.cartFleet.length} Deployed`,
+      subtitle:
+        count === 0
+          ? 'Shuttles nearby ore drops straight into the Blast Smelter!'
+          : `Fleet expanded! Upgrade costs scale ${Math.pow(2, count)}x for Bot #${this.cartFleet.length}.`,
       tone: 'emerald',
     });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyCartUpgrade(
+    id: CrewUpgradeId,
+    unitIndex = Math.max(0, this.cartFleet.length - 1),
+  ) {
+    if (this.cartFleet.length === 0) return;
+    const idx = Math.max(0, Math.min(this.cartFleet.length - 1, unitIndex));
+    const unit = this.cartFleet[idx];
+    const def = CART_UPGRADE_MAP[id];
+    if (!def || !unit) return;
+    const cur = unit[id] || 0;
+    const cost = getUpgradeCost(def.baseCost, def.costScale, cur, Math.pow(2, idx));
+    if (cur >= def.maxLevel || this.cash < cost) return;
+    this.cash -= cost;
+    unit[id] = cur + 1;
+    this.crewUpgrades = { ...this.cartFleet[0] };
+    soundEngine.playRelic();
     this.saveGame();
     this.emitStats();
   }
@@ -1334,35 +1416,71 @@ export class DeepVeinScene {
     }
   }
 
-  private updateHelperBot(dt: number) {
-    if (!this.crewActive) return;
-    const speed = 7.5 + this.crewUpgrades.cart_speed * 2;
-    const cap = 4 + this.crewUpgrades.cart_cap * 2;
-
-    if (this.helperCarry < cap && this.droppedOres.length > 0) {
-      const target = this.droppedOres[0];
-      const dx = target.pos.x - this.helperPos.x;
-      const dz = target.pos.z - this.helperPos.z;
+  private stepSingleCart(
+    dt: number,
+    pos: THREE.Vector3,
+    carry: number,
+    mesh: THREE.Group,
+    speed: number,
+    cap: number,
+    pickOffset: number,
+  ): number {
+    if (carry < cap && this.droppedOres.length > 0) {
+      const idx = Math.min(this.droppedOres.length - 1, pickOffset % this.droppedOres.length);
+      const target = this.droppedOres[idx];
+      const dx = target.pos.x - pos.x;
+      const dz = target.pos.z - pos.z;
       const dist = Math.hypot(dx, dz) || 1;
-      this.helperPos.x += (dx / dist) * speed * dt;
-      this.helperPos.z += (dz / dist) * speed * dt;
+      pos.x += (dx / dist) * speed * dt;
+      pos.z += (dz / dist) * speed * dt;
       if (dist <= 1.4) {
-        this.helperCarry++;
+        carry++;
         this.scene.remove(target.mesh);
-        this.droppedOres.shift();
-        if (this.helperCarry >= cap) {
-          this.smeltBatch([{ kind: target.kind, value: target.value * this.helperCarry, xp: target.xp }]);
-          this.helperCarry = 0;
+        this.droppedOres.splice(idx, 1);
+        if (carry >= cap) {
+          this.smeltBatch([{ kind: target.kind, value: target.value * carry, xp: target.xp }]);
+          carry = 0;
         }
       }
     } else {
-      const dist = Math.hypot(this.helperPos.x, this.helperPos.z) || 1;
+      const dist = Math.hypot(pos.x, pos.z) || 1;
       if (dist > 5.5) {
-        this.helperPos.x -= (this.helperPos.x / dist) * speed * dt;
-        this.helperPos.z -= (this.helperPos.z / dist) * speed * dt;
+        pos.x -= (pos.x / dist) * speed * dt;
+        pos.z -= (pos.z / dist) * speed * dt;
       }
     }
-    this.helperCartMesh.position.copy(this.helperPos);
+    mesh.position.copy(pos);
+    return carry;
+  }
+
+  private updateHelperBot(dt: number) {
+    if (!this.crewActive) return;
+    const primary = this.cartFleet[0] ?? this.crewUpgrades;
+    const overflowBoost = 1 + Math.max(0, this.cartFleet.length - 10) * 0.25;
+    this.helperCarry = this.stepSingleCart(
+      dt,
+      this.helperPos,
+      this.helperCarry,
+      this.helperCartMesh,
+      (7.5 + (primary.cart_speed || 0) * 2) * overflowBoost,
+      Math.round((4 + (primary.cart_cap || 0) * 2) * overflowBoost),
+      0,
+    );
+
+    for (let i = 0; i < this.extraHelperCarts.length; i++) {
+      const unit = this.cartFleet[i + 1];
+      const bot = this.extraHelperCarts[i];
+      if (!unit) continue;
+      bot.carry = this.stepSingleCart(
+        dt,
+        bot.pos,
+        bot.carry,
+        bot.mesh,
+        7.5 + (unit.cart_speed || 0) * 2,
+        4 + (unit.cart_cap || 0) * 2,
+        i + 1,
+      );
+    }
   }
 
   private spawnParticles(wx: number, wz: number, count: number, colorHex: number) {
@@ -1514,6 +1632,7 @@ export class DeepVeinScene {
       foundRelics: Array.from(this.foundRelics),
       crewActive: this.crewActive,
       crewUpgrades: { ...this.crewUpgrades },
+      cartFleet: this.cartFleet.map((u) => ({ ...u })),
       feverMult: this.feverMult,
       feverProgress: this.feverProgress,
       surgeReady: this.skills.has('seismic_surge') && this.surgeCooldown <= 0,

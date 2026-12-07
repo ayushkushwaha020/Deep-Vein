@@ -5,6 +5,7 @@ import { MobileControls } from './components/MobileControls';
 import { ToastFeed } from './components/ToastFeed';
 import { DeepVeinScene } from './engine/DeepVeinScene';
 import {
+  CrewUpgradeId,
   FoundryUpgradeId,
   GameStatsSnapshot,
   MinerId,
@@ -45,6 +46,7 @@ const INITIAL_STATS: GameStatsSnapshot = {
   foundRelics: [],
   crewActive: false,
   crewUpgrades: { cart_speed: 0, cart_cap: 0 },
+  cartFleet: [],
   feverMult: 1,
   feverProgress: 0,
   surgeReady: false,
@@ -153,6 +155,9 @@ export function App() {
             onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
             onBuyFoundryUpgrade={(id: FoundryUpgradeId) => sceneRef.current?.buyFoundryUpgrade(id)}
             onBuyCrew={() => sceneRef.current?.buyMineCartCrew()}
+            onBuyCartUpgrade={(id: CrewUpgradeId, unitIdx?: number) =>
+              sceneRef.current?.buyCartUpgrade(id, unitIdx)
+            }
           />
         </Suspense>
       )}
