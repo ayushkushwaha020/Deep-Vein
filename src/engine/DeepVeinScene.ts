@@ -231,7 +231,7 @@ export class DeepVeinScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(
@@ -297,6 +297,35 @@ export class DeepVeinScene {
     this.texPack = createMineTexturePack();
     this.envProps = buildCavernEnvironment(this.scene, this.texPack);
     this.syncFoundryVisuals();
+
+    // GLSL Crystal Smelter Aura Shader Halo around Hub
+    const smelterAuraGeo = new THREE.RingGeometry(5.1, 6.4, 36);
+    smelterAuraGeo.rotateX(-Math.PI / 2);
+    const smelterAuraMat = new THREE.ShaderMaterial({
+      uniforms: this.envProps.lavaUniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 vPos;
+        void main() {
+          vPos = position.xz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vPos;
+        void main() {
+          float ang = atan(vPos.y, vPos.x);
+          float wave = 0.5 + 0.5 * sin(ang * 8.0 + uTime * 2.8);
+          vec3 col = mix(vec3(0.98, 0.55, 0.12), vec3(0.56, 0.32, 0.96), wave);
+          gl_FragColor = vec4(col, 0.25 + wave * 0.35);
+        }
+      `,
+    });
+    const smelterAura = new THREE.Mesh(smelterAuraGeo, smelterAuraMat);
+    smelterAura.position.y = 0.06;
+    this.scene.add(smelterAura);
 
     this.playerRig = new MinerRig(this.minerId);
     const headlampLight = new THREE.PointLight(0xfef08a, 1.85, 28);
