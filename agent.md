@@ -14,9 +14,10 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `1`
+- **Total Commits:** `2`
 - **Recorded History:**
-  1. `HEAD` (`feat: initialize Deep Vein 3D Minecraft-style quarry game with Adaptive AI Miner`) | `2026-12-06` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Complete initial release featuring `NearestFilter` Minecraft pixel ore blocks & smelter brickwork, GLSL lava trench shader, 4 switchable voxel Miners (`C`), 5 tools (`Iron Pickaxe` through `Diamond Bore Titan`), `Chain-Blast 1/2/3`, stalactite cave-in & magma geyser hazards, looping rail toss `[G]`, and `AdaptiveDirector` continuous learner + AI Auto-Miner Pilot `[R]`.
+  1. `2026-12-06` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Deep Vein 3D Minecraft-style quarry game with Adaptive AI Miner`
+  2. `HEAD` (`feat: add pixel skin shading, contact AO, vault glow cycle, ambient chimes & RIFT telemetry`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added pixel-shaded Miner skin textures, soft AO contact shadow disc, smooth 5-minute cavern crystal-aurora shader cycle, ore/smelter pickup trails, cavern ambient hum + Fever pentatonic chimes, and cross-game RIFT telemetry (`riftTelemetry.ts`).
 
 ---
 

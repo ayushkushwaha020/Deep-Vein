@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { soundEngine } from '../audio/soundEngine';
+import { publishRiftTelemetry } from './riftTelemetry';
 import {
   getUpgradeCost,
   getZoneUnlockCost,
@@ -182,6 +183,9 @@ export class DeepVeinScene {
   private elapsed = 0;
   private cartAngle = 0;
   private disposed = false;
+  private vaultMat!: THREE.ShaderMaterial;
+  private sessionPlaySeconds = 0;
+  private bestRunSec: number | null = null;
 
   constructor(
     container: HTMLElement,
@@ -250,6 +254,7 @@ export class DeepVeinScene {
     const vaultMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
+      uniforms: { uTime: { value: 0 } },
       vertexShader: `
         varying vec3 vWorldPos;
         void main() {
@@ -259,18 +264,21 @@ export class DeepVeinScene {
         }
       `,
       fragmentShader: `
+        uniform float uTime;
         varying vec3 vWorldPos;
         void main() {
           float h = clamp(normalize(vWorldPos).y, -0.2, 1.0);
-          vec3 lavaHorizon = vec3(0.42, 0.22, 0.12);
-          vec3 midVault = vec3(0.14, 0.20, 0.34);
-          vec3 crystalZenith = vec3(0.11, 0.14, 0.28);
+          float cyc = 0.5 - 0.5 * cos(mod(uTime, 300.0) / 300.0 * 6.2831853);
+          vec3 lavaHorizon = mix(vec3(0.42, 0.22, 0.12), vec3(0.54, 0.28, 0.14), cyc);
+          vec3 midVault = mix(vec3(0.14, 0.20, 0.34), vec3(0.18, 0.24, 0.42), cyc);
+          vec3 crystalZenith = mix(vec3(0.11, 0.14, 0.28), vec3(0.22, 0.18, 0.42), cyc);
           vec3 col = mix(lavaHorizon, midVault, smoothstep(-0.08, 0.28, h));
           col = mix(col, crystalZenith, smoothstep(0.28, 0.9, h));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
+    this.vaultMat = vaultMat;
     this.scene.add(new THREE.Mesh(vaultGeo, vaultMat));
 
     this.scene.add(new THREE.HemisphereLight(0xfef3c7, 0x334155, 1.75));
@@ -706,6 +714,11 @@ export class DeepVeinScene {
     }
 
     soundEngine.playSurge();
+    if (next >= 3) {
+      const splitSec = Math.round(this.sessionPlaySeconds);
+      if (this.bestRunSec === null || splitSec < this.bestRunSec) this.bestRunSec = splitSec;
+    }
+    this.syncRiftTelemetry();
     this.onToast({
       title: `Cavern Depth ${next} Unlocked!`,
       subtitle: 'Deeper rich crystal & mythril veins revealed.',
@@ -822,7 +835,9 @@ export class DeepVeinScene {
 
     this.playerRig.updateCarryVisual(this.bag.length, this.getBagCapacity());
     this.spawnParticles(0, -1.6, 20, 0xf97316);
+    this.spawnTrailParticles(this.playerPos.x, 0.9, this.playerPos.z, 0, 0, 0xf97316, 7);
     soundEngine.playSmelt();
+    this.syncRiftTelemetry();
     this.saveGame();
     this.emitStats();
   }
@@ -975,6 +990,7 @@ export class DeepVeinScene {
       if (this.feverProgress >= 100 && this.feverMult < 3) {
         this.feverMult = Number(Math.min(3, this.feverMult + 0.5).toFixed(1));
         this.feverProgress = 20;
+        soundEngine.playComboChime(this.feverMult);
       }
 
       this.director.recordOreCracked(cracked.length, rareHit);
@@ -1024,8 +1040,12 @@ export class DeepVeinScene {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
+    if (this.pointerLocked || this.touchPlayActive) {
+      this.sessionPlaySeconds += dt;
+    }
 
     this.envProps.lavaUniforms.uTime.value = this.elapsed;
+    if (this.vaultMat) this.vaultMat.uniforms.uTime.value = this.elapsed;
     (this.envProps.smelterRing.material as THREE.MeshBasicMaterial).opacity =
       0.38 + Math.sin(this.elapsed * 3.5) * 0.14;
 
@@ -1277,6 +1297,15 @@ export class DeepVeinScene {
         this.scene.remove(d.mesh);
         this.droppedOres.splice(i, 1);
         soundEngine.playPickup();
+        this.spawnTrailParticles(
+          d.pos.x,
+          d.pos.y,
+          d.pos.z,
+          this.playerPos.x,
+          this.playerPos.z,
+          ORE_META[d.kind].colorHex,
+          4,
+        );
         this.playerRig.updateCarryVisual(this.bag.length, bagCap);
         this.emitStats();
       }
@@ -1354,6 +1383,56 @@ export class DeepVeinScene {
         n++;
       }
     }
+  }
+
+  private spawnTrailParticles(
+    sx: number,
+    sy: number,
+    sz: number,
+    tx: number,
+    tz: number,
+    colorHex: number,
+    count: number,
+  ) {
+    const dx = tx - sx;
+    const dz = tz - sz;
+    let n = 0;
+    for (let i = 0; i < this.particles.length && n < count; i++) {
+      const p = this.particles[i];
+      if (!p.active) {
+        const maxLife = 0.34 + n * 0.04;
+        p.active = true;
+        p.x = sx + (Math.random() - 0.5) * 0.25;
+        p.y = sy;
+        p.z = sz + (Math.random() - 0.5) * 0.25;
+        p.vx = dx / maxLife + (Math.random() - 0.5) * 0.7;
+        p.vy = 2.6 + Math.random() * 0.8;
+        p.vz = dz / maxLife + (Math.random() - 0.5) * 0.7;
+        p.life = 0;
+        p.maxLife = maxLife;
+        p.colorHex = colorHex;
+        n++;
+      }
+    }
+  }
+
+  private syncRiftTelemetry() {
+    const badges: string[] = [];
+    if (this.totalOresSmelted >= 5) badges.push('First Ingot');
+    if (this.crewActive) badges.push('Mine-Cart Crew');
+    if (this.feverMult >= 2.0) badges.push('Fever x2');
+    if (this.unlockedZone >= 4) badges.push('Deep Delver');
+    if (this.bestChainBlast >= 3) badges.push('Chain Blaster');
+    publishRiftTelemetry({
+      gameId: 'deep-vein',
+      title: 'Deep Vein',
+      scoreLabel: 'Ores Smelted',
+      scoreValue: this.totalOresSmelted,
+      bestMilestone: this.unlockedZone,
+      bestRunSec: this.bestRunSec,
+      badges,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   private updateParticles(dt: number) {

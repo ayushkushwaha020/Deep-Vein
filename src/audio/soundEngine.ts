@@ -1,6 +1,8 @@
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private ambientGain: GainNode | null = null;
+  private ambientSource: AudioBufferSourceNode | null = null;
 
   public unlock() {
     if (this.muted) return;
@@ -13,6 +15,43 @@ class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+    if (this.ctx && !this.ambientSource) {
+      this.startAmbientLoop(this.ctx);
+    }
+  }
+
+  private startAmbientLoop(ctx: AudioContext) {
+    try {
+      const dur = 3.0;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < data.length; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.015 * w) / 1.015;
+        data[i] = last * 1.9;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 210;
+
+      const gain = ctx.createGain();
+      gain.gain.value = this.muted ? 0 : 0.025;
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+
+      this.ambientSource = src;
+      this.ambientGain = gain;
+    } catch {
+      // Ignore Web Audio ambient restrictions
+    }
   }
 
   public isMuted(): boolean {
@@ -21,6 +60,10 @@ class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setTargetAtTime(this.muted ? 0 : 0.025, this.ctx.currentTime, 0.08);
+    }
+    if (!this.muted) this.unlock();
     return this.muted;
   }
 
@@ -76,6 +119,12 @@ class SoundEngine {
 
   public playRelic() {
     this.tone(440, 880, 0.24, 'sine', 0.13);
+  }
+
+  public playComboChime(feverMult: number) {
+    const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const idx = Math.min(notes.length - 1, Math.max(0, Math.round((feverMult - 1) * 2.5)));
+    this.tone(notes[idx], notes[idx] * 1.03, 0.2, 'sine', 0.065);
   }
 }
 
