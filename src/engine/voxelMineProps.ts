@@ -298,16 +298,61 @@ export function buildCavernEnvironment(
   scene: THREE.Scene,
   texPack: MineTexturePack,
 ): CavernEnvProps {
-  // Ground Deepslate Floor
+  // Shader Deepslate & Depth-Strata Cavern Floor (Minecraft BSL/Complementary Shader look)
+  const lavaUniforms = { uTime: { value: 0 } };
   const floorGeo = new THREE.PlaneGeometry(240, 240);
   floorGeo.rotateX(-Math.PI / 2);
   const floorMat = new THREE.MeshLambertMaterial({ map: texPack.stoneFloor });
+  floorMat.customProgramCacheKey = () => 'dv-strata-floor-v2';
+  floorMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = lavaUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vFloorWorldPos;`,
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vFloorWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        varying vec3 vFloorWorldPos;`,
+      )
+      .replace(
+        '#include <tonemapping_fragment>',
+        `vec2 fXZ = vFloorWorldPos.xz;
+        float r = length(fXZ);
+        vec3 baseTint = gl_FragColor.rgb;
+        // Distinct mineral biome shading per depth ring
+        vec3 copperZone = vec3(0.56, 0.34, 0.24);
+        vec3 crystalZone = vec3(0.32, 0.24, 0.62);
+        vec3 mythrilZone = vec3(0.14, 0.48, 0.66);
+        float z3 = smoothstep(29.0, 34.0, r) * (1.0 - smoothstep(51.0, 55.0, r));
+        float z5 = smoothstep(52.0, 56.0, r) * (1.0 - smoothstep(65.0, 68.0, r));
+        float z6 = smoothstep(65.0, 69.0, r);
+        baseTint = mix(baseTint, baseTint * 1.2 + copperZone * 0.24, z3);
+        baseTint = mix(baseTint, baseTint * 1.15 + crystalZone * 0.30, z5);
+        baseTint = mix(baseTint, baseTint * 1.18 + mythrilZone * 0.32, z6);
+        // Subtle glowing subterranean fissure veins
+        vec2 cell = floor(fXZ * 1.35) * 0.74;
+        float vein = sin(cell.x * 2.1 + cos(cell.y * 1.7)) * cos(cell.y * 2.3 - sin(cell.x * 1.4));
+        float crackGlow = smoothstep(0.84, 0.98, vein) * (0.3 + 0.25 * sin(uTime * 1.8 + r * 0.2));
+        vec3 veinCol = mix(vec3(0.95, 0.42, 0.08), vec3(0.45, 0.72, 1.0), smoothstep(46.0, 64.0, r));
+        gl_FragColor.rgb = baseTint + veinCol * crackGlow * smoothstep(14.0, 26.0, r);
+        #include <tonemapping_fragment>`,
+      );
+  };
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.receiveShadow = true;
   scene.add(floor);
 
   // Outer Glowing Lava Trench Shader Ring
-  const lavaUniforms = { uTime: { value: 0 } };
   const lavaGeo = new THREE.RingGeometry(82, 132, 48);
   lavaGeo.rotateX(-Math.PI / 2);
   const lavaMat = new THREE.ShaderMaterial({
@@ -448,27 +493,47 @@ export function buildCavernEnvironment(
   smelterRing.position.set(0, 0.08, 0);
   scene.add(smelterRing);
 
-  // Minecraft Torch Posts & Cavern Pillars
+  // Minecraft Torch Posts, Glowing Cavern Lanterns, Stepped Basalt Walls & Hanging Crystal Clusters
   const flameMeshes: THREE.Mesh[] = [];
   const postMat = new THREE.MeshLambertMaterial({ map: texPack.railWood });
   const pillarMat = new THREE.MeshLambertMaterial({ color: 0x27272a });
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0x18181b, map: texPack.stoneFloor });
+  const amethystMat = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+  const cyanCrystalMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
     const rad = i % 2 === 0 ? 15.5 : 34;
-    const torch = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.5, 0.24), postMat);
-    torch.position.set(Math.cos(a) * rad, 0.75, Math.sin(a) * rad);
+    const torch = new THREE.Mesh(new THREE.BoxGeometry(0.26, 1.7, 0.26), postMat);
+    torch.position.set(Math.cos(a) * rad, 0.85, Math.sin(a) * rad);
     const flame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.34, 0.28),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+      new THREE.BoxGeometry(0.32, 0.38, 0.32),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 }),
     );
-    flame.position.set(Math.cos(a) * rad, 1.65, Math.sin(a) * rad);
+    flame.position.set(Math.cos(a) * rad, 1.85, Math.sin(a) * rad);
     scene.add(torch, flame);
     flameMeshes.push(flame);
 
-    // Tall basalt stalagmite pillars on rim
-    const pil = new THREE.Mesh(new THREE.BoxGeometry(3.2, 16, 3.2), pillarMat);
-    pil.position.set(Math.cos(a + 0.25) * 76, 8, Math.sin(a + 0.25) * 76);
+    // Tiered basalt stalagmite pillars + glowing crystal clusters at outer cavern perimeter
+    const angWall = a + 0.19;
+    const wallH = 12 + (i % 3) * 5;
+    const wallBlock = new THREE.Mesh(new THREE.BoxGeometry(10.5, wallH, 4.4), wallMat);
+    wallBlock.position.set(Math.cos(angWall) * 86, wallH * 0.5 - 0.5, Math.sin(angWall) * 86);
+    wallBlock.rotation.y = -angWall + Math.PI / 2;
+    scene.add(wallBlock);
+
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(3.4, 20 + (i % 2) * 6, 3.4), pillarMat);
+    pil.position.set(Math.cos(a + 0.25) * 76, 10, Math.sin(a + 0.25) * 76);
     scene.add(pil);
+
+    // Glowing overhead cavern crystal formations & stalactites for unmistakable cave depth
+    const cRad = 24 + (i % 4) * 14;
+    const crystalY = 15 + (i % 3) * 3;
+    const cMat = i % 2 === 0 ? amethystMat : cyanCrystalMat;
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.95 + (i % 3) * 0.35, 0), cMat);
+    crystal.position.set(Math.cos(a + 0.12) * cRad, crystalY, Math.sin(a + 0.12) * cRad);
+    crystal.scale.set(0.75, 2.1, 0.75);
+    scene.add(crystal);
   }
 
   return {

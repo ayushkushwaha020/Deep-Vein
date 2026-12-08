@@ -58,38 +58,54 @@ export const HUD: React.FC<HUDProps> = ({
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-2xl border border-stone-700/70 bg-stone-950/80 px-3.5 py-2 shadow-xl backdrop-blur-md">
-          <div className="border-r border-stone-800 pr-2.5">
-            <div className="text-[10px] font-bold text-stone-400 uppercase">Cash</div>
-            <div className="text-sm font-black text-amber-300">${stats.cash.toLocaleString()}</div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col items-start gap-2">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-xl border border-purple-400/35 bg-stone-950/85 px-3.5 py-2 shadow-xl backdrop-blur-md">
+            <div className="border-r border-stone-800 pr-2.5">
+              <div className="text-[10px] font-bold text-stone-400 uppercase">Cash</div>
+              <div className="text-sm font-black text-amber-300">${stats.cash.toLocaleString()}</div>
+            </div>
+            <div className="border-r border-stone-800 pr-2.5">
+              <div className="text-[10px] font-bold text-stone-400 uppercase">
+                Lv {stats.level}
+              </div>
+              <div className="text-xs font-bold text-emerald-300">
+                {stats.xp}/{stats.xpToNext} XP
+              </div>
+            </div>
+            <div className="border-r border-stone-800 pr-2.5">
+              <div className="text-[10px] font-bold text-stone-400 uppercase">Satchel</div>
+              <div className="text-xs font-extrabold text-white">
+                {stats.bagCount}/{stats.bagCapacity}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-bold text-stone-400 uppercase">
+                Depth {stats.unlockedZone}/{TOTAL_DEPTH_ZONES}
+              </div>
+              <div className="text-xs font-bold text-purple-300">
+                {Math.round(stats.zoneClearedPct)}% Mined
+              </div>
+            </div>
+            {stats.feverMult > 1 && (
+              <div className="flex items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/20 px-2.5 py-0.5 text-xs font-black text-orange-300">
+                <Flame className="h-3.5 w-3.5" />
+                {stats.feverMult}x
+              </div>
+            )}
           </div>
-          <div className="border-r border-stone-800 pr-2.5">
-            <div className="text-[10px] font-bold text-stone-400 uppercase">
-              Lv {stats.level}
-            </div>
-            <div className="text-xs font-bold text-emerald-300">
-              {stats.xp}/{stats.xpToNext} XP
-            </div>
-          </div>
-          <div className="border-r border-stone-800 pr-2.5">
-            <div className="text-[10px] font-bold text-stone-400 uppercase">Satchel</div>
-            <div className="text-xs font-extrabold text-white">
-              {stats.bagCount}/{stats.bagCapacity}
-            </div>
-          </div>
-          <div>
-            <div className="text-[10px] font-bold text-stone-400 uppercase">
-              Depth {stats.unlockedZone}/{TOTAL_DEPTH_ZONES}
-            </div>
-            <div className="text-xs font-bold text-purple-300">
-              {Math.round(stats.zoneClearedPct)}% Mined
-            </div>
-          </div>
-          {stats.feverMult > 1 && (
-            <div className="flex items-center gap-1 rounded-full border border-orange-500/40 bg-orange-500/20 px-2.5 py-0.5 text-xs font-black text-orange-300">
-              <Flame className="h-3.5 w-3.5" />
-              {stats.feverMult}x
+
+          {stats.hasInteracted && stats.contract && (
+            <div className="pointer-events-none w-60 rounded-xl border border-purple-400/45 bg-stone-950/85 px-3 py-2 shadow-xl backdrop-blur-md">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                <span>Contract • +${stats.contract.rewardCash}</span>
+                <span className="rounded bg-stone-900 px-1.5 py-0.5 text-stone-200">
+                  {Math.ceil(stats.contract.timeLeft)}s
+                </span>
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-stone-100">
+                {stats.contract.title} ({stats.contract.progress}/{stats.contract.target})
+              </div>
             </div>
           )}
         </div>
@@ -184,39 +200,16 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       </div>
 
-      {/* Center Target Ore / Cave-in / Contract Strip */}
-      <div className="pointer-events-none flex flex-col items-center gap-2">
-        {stats.caveInAlertActive && (
-          <div className="flex items-center gap-2 rounded-full border border-rose-500 bg-rose-950/90 px-4 py-1.5 text-xs font-black text-rose-200 shadow-lg">
-            <TriangleAlert className="h-4 w-4 text-rose-400" />
-            CAVE-IN WARNING — DODGE RED ZONE!
-          </div>
-        )}
-
-        {stats.targetOre && (
-          <div className="w-64 rounded-xl border border-stone-700/80 bg-stone-950/85 px-3 py-1.5 backdrop-blur-md">
-            <div className="flex items-center justify-between text-[11px] font-bold text-white">
-              <span>{stats.targetOre.name}</span>
-              <span className="text-amber-300">${stats.targetOre.value}</span>
-            </div>
-            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
-              <div
-                className="h-full bg-emerald-400 transition-all"
-                style={{
-                  width: `${Math.max(0, Math.min(100, (stats.targetOre.hp / stats.targetOre.maxHp) * 100))}%`,
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {stats.contract && (
-          <div className="rounded-full border border-purple-500/40 bg-stone-950/80 px-3.5 py-1 text-[11px] font-semibold text-purple-200 backdrop-blur-md">
-            Contract: {stats.contract.title} ({stats.contract.progress}/{stats.contract.target}) •{' '}
-            {Math.ceil(stats.contract.timeLeft)}s • +${stats.contract.rewardCash}
-          </div>
-        )}
-      </div>
+      {/* 1P Center Crosshair (zero center overlap in 3P) */}
+      {stats.hasInteracted && stats.povMode === 'first' && (
+        <div className="pointer-events-none fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+          <div
+            className={`h-2.5 w-2.5 rounded-full border-2 transition ${
+              stats.targetOre ? 'border-amber-300 bg-amber-300/25 scale-125' : 'border-white/55'
+            }`}
+          />
+        </div>
+      )}
 
       {/* Entry Splash */}
       {!stats.hasInteracted && (
@@ -226,9 +219,9 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
           <h1 className="mt-3 text-3xl font-black tracking-tight text-white">DEEP VEIN</h1>
           <p className="mt-2 text-xs leading-relaxed text-stone-300">
-            Minecraft-style 3D cavern mining! Trigger <strong>Chain-Blast (1/2/3)</strong> combos,
-            toss ore onto looping Mine-Cart rails <strong>[G]</strong>, or engage{' '}
-            <strong>Adaptive AI Pilot [R]</strong>.
+            Minecraft-style 3D cavern mining! Switch camera POVs <strong>[1/2/3]</strong>,
+            unlock <strong>Chain-Blast</strong> in Skills <strong>[J]</strong>, toss ore onto rails{' '}
+            <strong>[G]</strong>, or engage <strong>AI Pilot [R]</strong>.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2 text-left text-[11px] text-stone-300">
             <div className="rounded-lg bg-stone-900/90 px-2.5 py-1.5">
@@ -297,8 +290,36 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Bottom Action Bar */}
-      <div className="flex flex-wrap items-end justify-between gap-2">
+      {/* Bottom Target Ore & Action Bar (unobstructed center view!) */}
+      <div className="flex flex-col gap-2">
+        {(stats.caveInAlertActive || stats.targetOre) && (
+          <div className="pointer-events-none flex flex-col items-center gap-1.5">
+            {stats.caveInAlertActive && (
+              <div className="flex items-center gap-2 rounded-full border border-rose-500 bg-rose-950/90 px-4 py-1.5 text-xs font-black text-rose-200 shadow-lg">
+                <TriangleAlert className="h-4 w-4 text-rose-400" />
+                CAVE-IN WARNING — DODGE RED ZONE!
+              </div>
+            )}
+            {stats.targetOre && (
+              <div className="w-60 rounded-xl border border-stone-700/80 bg-stone-950/85 px-3 py-1.5 shadow-xl backdrop-blur-md">
+                <div className="flex items-center justify-between text-[11px] font-bold text-white">
+                  <span>{stats.targetOre.name}</span>
+                  <span className="text-amber-300">${stats.targetOre.value}</span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                  <div
+                    className="h-full bg-emerald-400 transition-all"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (stats.targetOre.hp / stats.targetOre.maxHp) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="pointer-events-auto rounded-xl border border-stone-800 bg-stone-950/80 px-3 py-1.5 text-[11px] text-stone-300 backdrop-blur-md">
           AI Rating: <strong className="text-emerald-300">{stats.adaptive.skillRating}/100</strong> •{' '}
           Geode Boost: <strong className="text-amber-300">+{stats.adaptive.rareSpawnBoostPct}%</strong>
@@ -356,6 +377,7 @@ export const HUD: React.FC<HUDProps> = ({
               Depth {nextZone}: ${nextZoneCost.toLocaleString()}
             </button>
           )}
+        </div>
         </div>
       </div>
     </div>

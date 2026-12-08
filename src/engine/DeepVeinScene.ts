@@ -184,7 +184,10 @@ export class DeepVeinScene {
   private hasInteracted = false;
   private touchPlayActive = false;
   private pointerLocked = false;
+  private dragOrbitActive = false;
+  private modalOpen = false;
   private isTouchDevice = false;
+  private fpToolGroup = new THREE.Group();
 
   private rafId = 0;
   private lastTime = performance.now();
@@ -360,6 +363,12 @@ export class DeepVeinScene {
     this.playerRig.setTool(this.equippedTool);
     this.playerRig.root.position.copy(this.playerPos);
     this.scene.add(this.playerRig.root);
+
+    // Crisp 1st-person Voxel Pickaxe Viewmodel
+    this.rebuildFirstPersonTool();
+    this.fpToolGroup.visible = this.povMode === 'first';
+    this.camera.add(this.fpToolGroup);
+    this.scene.add(this.camera);
 
     this.hazards = new CavernHazardManager(this.scene);
     this.hazards.clearAll();
@@ -573,29 +582,47 @@ export class DeepVeinScene {
   public requestPlay(preferTouch = false) {
     soundEngine.unlock();
     this.hasInteracted = true;
+    this.touchPlayActive = true;
+    this.emitStats();
     if (
       preferTouch ||
       this.isTouchDevice ||
       typeof this.renderer.domElement.requestPointerLock !== 'function'
     ) {
-      this.touchPlayActive = true;
-      this.emitStats();
       return;
     }
     try {
-      this.renderer.domElement.requestPointerLock();
+      const res = this.renderer.domElement.requestPointerLock() as unknown;
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        (res as Promise<void>).catch(() => {
+          this.touchPlayActive = true;
+          this.emitStats();
+        });
+      }
     } catch {
       this.touchPlayActive = true;
+      this.emitStats();
     }
-    this.emitStats();
   }
 
   public exitPlay() {
     this.touchPlayActive = false;
+    this.dragOrbitActive = false;
+    this.swingHoldActive = false;
+    this.keys.clear();
     if (document.pointerLockElement === this.renderer.domElement) {
-      document.exitPointerLock();
+      document.exitPointerLock?.();
     }
     this.emitStats();
+  }
+
+  public setModalOpen(open: boolean) {
+    this.modalOpen = open;
+    if (open) {
+      this.swingHoldActive = false;
+      this.dragOrbitActive = false;
+      this.keys.clear();
+    }
   }
 
   public setTouchMove(x: number, y: number) {
@@ -610,7 +637,35 @@ export class DeepVeinScene {
   public setPovMode(mode: PovMode) {
     this.povMode = mode;
     this.playerRig.setFirstPersonHidden(mode === 'first');
+    this.fpToolGroup.visible = mode === 'first';
     this.emitStats();
+  }
+
+  private rebuildFirstPersonTool() {
+    this.fpToolGroup.clear();
+    const shaft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.06, 0.62),
+      new THREE.MeshLambertMaterial({ color: 0x78350f }),
+    );
+    shaft.position.set(0, -0.02, 0.1);
+    const headCol =
+      this.equippedTool === 'diamond_rig'
+        ? 0x38bdf8
+        : this.equippedTool === 'plasma_drill'
+          ? 0xa855f7
+          : this.equippedTool === 'jackhammer'
+            ? 0xea580c
+            : this.equippedTool === 'steel_mattock'
+              ? 0x34d399
+              : 0xcbd5e1;
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.08, 0.09),
+      new THREE.MeshLambertMaterial({ color: headCol }),
+    );
+    head.position.set(0, 0.02, -0.2);
+    this.fpToolGroup.add(shaft, head);
+    this.fpToolGroup.position.set(0.36, -0.28, -0.52);
+    this.fpToolGroup.rotation.set(0.25, -0.2, 0.12);
   }
 
   public setMiner(id: MinerId) {
@@ -649,6 +704,7 @@ export class DeepVeinScene {
     if (this.unlockedTools.has(id)) {
       this.equippedTool = id;
       this.playerRig.setTool(id);
+      this.rebuildFirstPersonTool();
       this.saveGame();
       this.emitStats();
       return;
@@ -658,6 +714,7 @@ export class DeepVeinScene {
     this.unlockedTools.add(id);
     this.equippedTool = id;
     this.playerRig.setTool(id);
+    this.rebuildFirstPersonTool();
     soundEngine.playRelic();
     this.onToast({ title: `Equipped ${def.name}`, tone: 'emerald' });
     this.saveGame();
@@ -822,17 +879,24 @@ export class DeepVeinScene {
 
   public deliverAtSmelter() {
     if (this.bag.length === 0) return;
-    if (Math.hypot(this.playerPos.x, this.playerPos.z) > 7.5) return;
+    if (Math.hypot(this.playerPos.x, this.playerPos.z) > 7.5) {
+      this.onToast({
+        title: 'Move Closer to Smelter',
+        subtitle: 'Walk within 7.5m of the Smelter or press [G] for Rail Toss!',
+        tone: 'amber',
+      });
+      return;
+    }
     this.smeltBatch(this.bag.splice(0));
   }
 
   public tossOresToRail() {
     if (this.bag.length === 0) return;
     const count = Math.min(4, this.bag.length);
-    const tossRangeBonus = this.skills.has('cart_arc') ? 1.65 : 1.0;
-
-    // Direction toward loop rail (radius 10.5) or center
-    const toCenter = new THREE.Vector3(-this.playerPos.x, 0, -this.playerPos.z).normalize();
+    const curR = Math.max(0.01, Math.hypot(this.playerPos.x, this.playerPos.z));
+    const railX = (this.playerPos.x / curR) * 10.5;
+    const railZ = (this.playerPos.z / curR) * 10.5;
+    const flightTime = 0.56;
 
     for (let i = 0; i < count; i++) {
       const ore = this.bag.pop()!;
@@ -843,18 +907,15 @@ export class DeepVeinScene {
       mesh.position.set(this.playerPos.x, 1.35, this.playerPos.z);
       this.scene.add(mesh);
 
-      const speed = 13.5 * tossRangeBonus;
+      const vx = (railX - this.playerPos.x) / flightTime + (Math.random() - 0.5) * 1.1;
+      const vz = (railZ - this.playerPos.z) / flightTime + (Math.random() - 0.5) * 1.1;
       this.droppedOres.push({
         id: this.nextDropId++,
         kind: ore.kind,
         value: ore.value,
         xp: ore.xp,
         pos: mesh.position.clone(),
-        vel: new THREE.Vector3(
-          toCenter.x * speed + (Math.random() - 0.5) * 2.5,
-          6.2,
-          toCenter.z * speed + (Math.random() - 0.5) * 2.5,
-        ),
+        vel: new THREE.Vector3(vx, 4.4, vz),
         thrownToRail: true,
         mesh,
       });
@@ -968,17 +1029,25 @@ export class DeepVeinScene {
 
   private onMouseDown = (e: MouseEvent) => {
     soundEngine.unlock();
+    if (this.modalOpen || !this.hasInteracted) return;
     if (e.button === 0) {
       this.swingHoldActive = true;
+      if (!this.pointerLocked && e.target === this.renderer.domElement) {
+        this.dragOrbitActive = true;
+      }
     }
   };
 
   private onMouseUp = (e: MouseEvent) => {
-    if (e.button === 0) this.swingHoldActive = false;
+    if (e.button === 0) {
+      this.swingHoldActive = false;
+      this.dragOrbitActive = false;
+    }
   };
 
   private onMouseMove = (e: MouseEvent) => {
-    if (!this.pointerLocked) return;
+    if (this.modalOpen) return;
+    if (!this.pointerLocked && !this.dragOrbitActive) return;
     this.camYaw -= e.movementX * 0.0024;
     this.camPitch = Math.max(-0.15, Math.min(0.95, this.camPitch + e.movementY * 0.0022));
   };
@@ -1166,25 +1235,27 @@ export class DeepVeinScene {
 
     this.director.step(dt);
 
-    // Contracts timer
-    if (this.contract) {
-      this.contract.timeLeft -= dt;
-      if (this.contract.timeLeft <= 0) {
-        this.contract = null;
-        this.contractDelay = 12;
-      }
-    } else {
-      this.contractDelay -= dt;
-      if (this.contractDelay <= 0) {
-        const tgt = 8 + this.unlockedZone * 4;
-        this.contract = {
-          title: `Smelt ${tgt} Ores`,
-          progress: 0,
-          target: tgt,
-          timeLeft: 55,
-          rewardCash: 95 + this.unlockedZone * 75,
-          rewardXp: 35 + this.unlockedZone * 18,
-        };
+    // Contracts timer (pause countdown while Shop/Journal/Splash is open)
+    if (this.hasInteracted && !this.modalOpen) {
+      if (this.contract) {
+        this.contract.timeLeft -= dt;
+        if (this.contract.timeLeft <= 0) {
+          this.contract = null;
+          this.contractDelay = 12;
+        }
+      } else {
+        this.contractDelay -= dt;
+        if (this.contractDelay <= 0) {
+          const tgt = 8 + this.unlockedZone * 4;
+          this.contract = {
+            title: `Smelt ${tgt} Ores`,
+            progress: 0,
+            target: tgt,
+            timeLeft: 55,
+            rewardCash: 95 + this.unlockedZone * 75,
+            rewardXp: 35 + this.unlockedZone * 18,
+          };
+        }
       }
     }
 
@@ -1361,12 +1432,17 @@ export class DeepVeinScene {
 
       // Rail Magnet catch -> shoots straight into Smelter!
       const railDist = Math.abs(Math.hypot(d.pos.x, d.pos.z) - 10.5);
-      const magnetW = this.foundryUpgrades.rail_boost > 0 ? 3.2 : 1.9;
-      if (d.thrownToRail && railDist <= magnetW && d.pos.y <= 1.2) {
+      const magnetW = this.foundryUpgrades.rail_boost > 0 ? 4.2 : 2.8;
+      if (d.thrownToRail && railDist <= magnetW && d.pos.y <= 1.35) {
         this.scene.remove(d.mesh);
         this.droppedOres.splice(i, 1);
         this.smeltBatch([{ kind: d.kind, value: d.value, xp: d.xp }]);
         continue;
+      }
+
+      // If thrown ore settled on ground outside rail catch, allow normal pickup again
+      if (d.thrownToRail && d.pos.y <= 0.25 && Math.hypot(d.vel.x, d.vel.z) < 0.45) {
+        d.thrownToRail = false;
       }
 
       // Player pickup
@@ -1438,7 +1514,12 @@ export class DeepVeinScene {
         this.scene.remove(target.mesh);
         this.droppedOres.splice(idx, 1);
         if (carry >= cap) {
-          this.smeltBatch([{ kind: target.kind, value: target.value * carry, xp: target.xp }]);
+          const batch: CarriedOre[] = Array.from({ length: carry }, () => ({
+            kind: target.kind,
+            value: target.value,
+            xp: target.xp,
+          }));
+          this.smeltBatch(batch);
           carry = 0;
         }
       }

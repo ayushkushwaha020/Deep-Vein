@@ -98,14 +98,24 @@ export function App() {
   }, [pushToast]);
 
   useEffect(() => {
+    sceneRef.current?.setModalOpen(modal !== null);
+  }, [modal]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'KeyB') setModal((m) => (m === 'shop' ? null : 'shop'));
-      else if (e.code === 'KeyJ') setModal((m) => (m === 'journal' ? null : 'journal'));
-      else if (e.code === 'KeyM') setMuted(soundEngine.toggleMute());
+      if (e.code === 'Escape' && modal !== null) {
+        setModal(null);
+      } else if (e.code === 'KeyB') {
+        setModal((m) => (m === 'shop' ? null : 'shop'));
+      } else if (e.code === 'KeyJ') {
+        setModal((m) => (m === 'journal' ? null : 'journal'));
+      } else if (e.code === 'KeyM') {
+        setMuted(soundEngine.toggleMute());
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [modal]);
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-stone-950">
